@@ -20,7 +20,7 @@ from numpy import array, linspace, zeros
 from numpy.linalg import norm
 from vtk.util.numpy_support import numpy_to_vtk
 
-from h5utils.h5utils import h5_setupLattice
+from h5utils.h5utils import configure_xml_writer, h5_setupLattice
 
 
 def sample_periodic_grid(data, fractional_coords, interpolation="linear"):
@@ -250,14 +250,14 @@ def MPB_h5_to_unit_cell(
         if output_format in ("both", "vts"):
             outputs.append(
                 (
-                    vtk.vtkXMLStructuredGridWriter(),
+                    configure_xml_writer(vtk.vtkXMLStructuredGridWriter()),
                     _make_structured_grid(cell_origin, B, cell_resolution),
                 )
             )
         if output_format in ("both", "vti") and axis_aligned:
             outputs.append(
                 (
-                    vtk.vtkXMLImageDataWriter(),
+                    configure_xml_writer(vtk.vtkXMLImageDataWriter()),
                     _make_image_grid(cell_origin, B, cell_resolution),
                 )
             )

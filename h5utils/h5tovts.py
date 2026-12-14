@@ -99,6 +99,20 @@ def h5tovts_parse_args(args):
         "--double", action="store_true", help="Use Double instead of Float."
     )
     parser.add_argument(
+        "--vtk-data-mode",
+        choices=["default", "appended", "binary", "ascii"],
+        default="binary",
+        help="""XML data layout of the output files: binary (inline base64), appended or ascii.
+                        Default: binary, which older ParaView versions (e.g. 5.11) can read, unlike appended.
+                        "default" leaves the choice to the installed VTK version.""",
+    )
+    parser.add_argument(
+        "--vtk-compression",
+        choices=["default", "zlib", "none"],
+        default="default",
+        help="compression of the binary/appended data (default: the VTK default, i.e. zlib).",
+    )
+    parser.add_argument(
         "--real-units",
         action="store_true",
         help="""Use "real units",
@@ -234,6 +248,13 @@ def h5tovts(arguments):
     # arguments.basepath = os.path.splitext(arguments.h5file)[0]
     if arguments.double:
         h5utils.vtkScalarArray = vtk.vtkDoubleArray
+
+    h5utils.vtk_xml_writer_options["data_mode"] = getattr(
+        arguments, "vtk_data_mode", "binary"
+    )
+    h5utils.vtk_xml_writer_options["compression"] = getattr(
+        arguments, "vtk_compression", "default"
+    )
 
     if arguments.single_h5file:
         arguments.h5file = [" ".join(arguments.h5file)]

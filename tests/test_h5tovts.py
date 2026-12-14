@@ -559,6 +559,32 @@ class test_h5tovts(unittest.TestCase):
         ):
             run(rotated + ["--cell-format", "vti"], "rot-vti")
 
+    def test_default_output_is_inline_binary(self):
+        """By default, inline (non-appended) data files are written, which older ParaView versions can read."""
+        h5file = os.path.join(
+            os.path.dirname(h5utils.__file__), "data", "lattice-cartesian-epsilon.h5"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            target = os.path.join(tmp, "eps.h5")
+            with open(h5file, "rb") as src, open(target, "wb") as dst:
+                dst.write(src.read())
+            try:
+                for extra in ([], ["--cartesian-cell"]):
+                    args = h5utils.h5tovts.h5tovts_parse_args([*extra, target])
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        h5utils.h5tovts.h5tovts(args)
+                    for vts in glob.glob(os.path.join(tmp, "*.vts")):
+                        self.assertNotIn(b"<AppendedData", open(vts, "rb").read())
+                        reader = vtk.vtkXMLStructuredGridReader()
+                        reader.SetFileName(vts)
+                        reader.Update()
+                        self.assertGreater(reader.GetOutput().GetNumberOfPoints(), 0)
+            finally:
+                # restore module defaults for other tests
+                h5utils.h5utils.vtk_xml_writer_options.update(
+                    data_mode="binary", compression="default"
+                )
+
     def test_listing(self):
         print("Testing h5tovts listing:")
         d = os.path.join(os.path.dirname(h5utils.__file__), "data")

@@ -29,6 +29,49 @@ from h5utils import constants
 vtkScalarArray = vtk.vtkFloatArray
 # vtkScalarArray = vtk.vtkDoubleArray
 
+# XML writer settings, applied by configure_xml_writer() to every .vts/.vti/.vtr writer.
+# They can be changed by the user for the whole module (h5tovts sets them from --vtk-data-mode/--vtk-compression).
+# Inline "binary" data is the default because older ParaView versions (e.g. 5.11) cannot read the "appended" layout.
+vtk_xml_writer_options = {"data_mode": "binary", "compression": "default"}
+
+
+def configure_xml_writer(writer, data_mode=None, compression=None):
+    """
+    Apply the XML writer settings to a vtkXMLWriter-derived *writer* and return it.
+
+    * data_mode : "binary" (inline base64), "appended", "ascii", or "default" (leave the choice to the installed VTK, normally "appended").
+    * compression : "default" (leave the VTK default), "zlib" or "none". Ignored for "ascii".
+
+    Older readers (e.g. the VTK 9.2 inside ParaView 5.11) fail on the default "appended" layout
+    but read ``data_mode="binary"`` (inline base64 data) fine, with or without compression.
+    With ``compression="none"`` the header type is also pinned to UInt32, which every VTK/ParaView version reads.
+    """
+    if data_mode is None:
+        data_mode = vtk_xml_writer_options["data_mode"]
+    if compression is None:
+        compression = vtk_xml_writer_options["compression"]
+
+    if data_mode == "ascii":
+        writer.SetDataModeToAscii()
+    elif data_mode == "binary":
+        writer.SetDataModeToBinary()
+    elif data_mode == "appended":
+        writer.SetDataModeToAppended()
+    elif data_mode != "default":
+        raise ValueError(f"Unknown VTK data mode: {data_mode!r}")
+
+    if compression == "none":
+        writer.SetCompressor(None)
+    elif compression == "zlib":
+        writer.SetCompressorTypeToZLib()
+    elif compression != "default":
+        raise ValueError(f"Unknown VTK compression: {compression!r}")
+
+    if data_mode == "binary" and compression == "none":
+        # UInt32 headers are what old readers expect (newer VTK can default to UInt64 for large data).
+        writer.SetHeaderTypeToUInt32()
+    return writer
+
 
 class Lattice:
     """
@@ -517,13 +560,13 @@ def MPB_h5tovts(
             dataset_vti.GetPointData().SetActiveScalars(active_scalars)
 
         # write out .vts file
-        writer = vtk.vtkXMLStructuredGridWriter()
+        writer = configure_xml_writer(vtk.vtkXMLStructuredGridWriter())
         writer.SetInputData(dataset_vts)
         writer.SetFileName(basepath + "." + writer.GetDefaultFileExtension())
         writer.Write()
 
         # write out .vti file
-        writer = vtk.vtkXMLImageDataWriter()
+        writer = configure_xml_writer(vtk.vtkXMLImageDataWriter())
         writer.SetInputData(dataset_vti)
         writer.SetFileName(basepath + "." + writer.GetDefaultFileExtension())
         writer.Write()
@@ -835,7 +878,7 @@ def BFDTD_h5_to_vts(
             # writer_vts.SetInputData(dataset_vts)
             # writer_vts.Write()
 
-            writer_vtr = vtk.vtkXMLRectilinearGridWriter()
+            writer_vtr = configure_xml_writer(vtk.vtkXMLRectilinearGridWriter())
             writer_vtr.SetFileName(
                 basepath_snapshot + "." + writer_vtr.GetDefaultFileExtension()
             )
