@@ -273,7 +273,8 @@ class test_h5tovts(unittest.TestCase):
             )
 
         # MPB grid: lattice origin on index N//2
-        u1d = (numpy.arange(N) - N // 2) / N # Creates a linspace from -0.5 to +0.5 with N points.
+        # Creates a linspace from -0.5 to +0.5 with N points:
+        u1d = (numpy.arange(N) - N // 2) / N
         U = numpy.stack(numpy.meshgrid(u1d, u1d, u1d, indexing="ij"), axis=-1)
         with tempfile.TemporaryDirectory() as tmpdir:
             h5file = os.path.join(tmpdir, "skewed.h5")

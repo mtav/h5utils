@@ -25,7 +25,8 @@ def mpb_grid(N):
 
 
 def write(filename, R, f, N):
-    P = mpb_grid(N) @ R  # P = A f, A has the lattice vectors as columns -> f @ R with R rows
+    # P = A f, A has the lattice vectors as columns -> f @ R with R rows
+    P = mpb_grid(N) @ R
     with h5py.File(filename, "w") as h:
         h.create_dataset("data", data=f(P))
         h.create_dataset("lattice vectors", data=R)
