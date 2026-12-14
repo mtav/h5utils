@@ -124,7 +124,6 @@ def h5tovts_parse_args(args):
     parser.add_argument("--y-range", default=[0, 1], type=float, nargs=2)
     parser.add_argument("--z-range", default=[0, 1], type=float, nargs=2)
 
-    # .. todo:: Change default cartesian cell to (-0.5, -0.5, -0.5) - (+0.5, +0.5, +0.5).
     # .. todo:: Check if documentation is correct regarding .vti output.
     # .. todo:: Add some preset unit-cells, like the one for woodpiles, or allow configuration files for it?.
     # .. todo:: Facilitate use of h5tovts as a module by other python scripts.
@@ -136,16 +135,18 @@ def h5tovts_parse_args(args):
         help="""Instead of the usual .vts/.vti output in lattice coordinates, write a unit cell
                         with any origin and any cell vectors (periodicity: P ~ P + k*a1 + l*a2 + m*a3),
                         whatever the lattice vectors of the data are. By default the cartesian cell from
-                        (0,0,0) to (1,1,1). Output: <basename>.cell.vts, plus <basename>.cell.vti if the
+                        (-0.5,-0.5,-0.5) to (0.5,0.5,0.5). Output: <basename>.cell.vts, plus <basename>.cell.vti if the
                         cell is a plain box along x, y, z (see --cell-format).""",
     )
     parser.add_argument(
         "--cell-origin",
         nargs=3,
         type=float,
-        default=[0, 0, 0],
+        default=None,
         metavar=("X", "Y", "Z"),
-        help="cartesian cell origin (with --cartesian-cell, default: 0 0 0)",
+        help="""cartesian cell origin (with --cartesian-cell). Default: the cell is centered on
+                        the cartesian origin, i.e. the lower corner is -0.5*(b1+b2+b3), which is -0.5 -0.5 -0.5 for the default
+                        1 1 1 cell (2D data stays at z=0). Use \"--cell-origin 0 0 0\" for a cell starting at the origin.""",
     )
     parser.add_argument(
         "--cell-size",

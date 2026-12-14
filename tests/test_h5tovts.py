@@ -261,7 +261,7 @@ class test_h5tovts(unittest.TestCase):
                 h5utils.h5tovts.h5tovts(args)
 
     def test_cartesian_cell_skewed_lattice(self):
-        """--cartesian-cell gives [0,1]^3 in cartesian coordinates for a skewed lattice (MPB periodicity)."""
+        """--cartesian-cell gives [-0.5,0.5]^3 in cartesian coordinates for a skewed lattice (MPB periodicity)."""
         R = numpy.array([[0, 1, 1.5], [0.5, 0, 1.5], [0.5, 1, 0]])  # rows = a1, a2, a3
         N = 48
 
@@ -291,22 +291,49 @@ class test_h5tovts(unittest.TestCase):
             reader.Update()
             out = reader.GetOutput()
             self.assertEqual(out.GetDimensions(), (9, 11, 13))
-            self.assertTrue(numpy.allclose(out.GetBounds(), (0, 1, 0, 1, 0, 1)))
+            self.assertTrue(
+                numpy.allclose(out.GetBounds(), (-0.5, 0.5, -0.5, 0.5, -0.5, 0.5))
+            )
             from vtk.util.numpy_support import vtk_to_numpy
 
             data = vtk_to_numpy(out.GetPointData().GetArray("data")).reshape(
                 (13, 11, 9)
             )  # (z, y, x)
             x, y, z = numpy.meshgrid(
-                numpy.linspace(0, 1, 9),
-                numpy.linspace(0, 1, 11),
-                numpy.linspace(0, 1, 13),
+                numpy.linspace(-0.5, 0.5, 9),
+                numpy.linspace(-0.5, 0.5, 11),
+                numpy.linspace(-0.5, 0.5, 13),
                 indexing="ij",
             )
             P = numpy.stack([x, y, z], axis=-1)
             expected = f(P @ numpy.linalg.inv(R.T).T)  # f = A^-1 P, A = R.T
             self.assertTrue(
                 numpy.allclose(data.transpose(2, 1, 0), expected, atol=1e-2)
+            )
+
+    def test_cartesian_cell_default_origin(self):
+        """Default cell is centered on the origin; --cell-origin overrides it."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            h5file, _ = self._write_skewed_file(tmpdir, N=8)
+            res = ["--cell-resolution", "3", "3", "3"]
+
+            def bounds(*extra):
+                h5utils.h5tovts.h5tovts(
+                    h5utils.h5tovts.h5tovts_parse_args(
+                        [h5file, "--cartesian-cell", *res, *extra]
+                    )
+                )
+                reader = vtk.vtkXMLImageDataReader()
+                reader.SetFileName(os.path.join(tmpdir, "skewed.cell.vti"))
+                reader.Update()
+                return reader.GetOutput().GetBounds()
+
+            self.assertTrue(numpy.allclose(bounds(), (-0.5, 0.5) * 3))
+            self.assertTrue(
+                numpy.allclose(bounds("--cell-size", "2", "2", "2"), (-1, 1) * 3)
+            )
+            self.assertTrue(
+                numpy.allclose(bounds("--cell-origin", "0", "0", "0"), (0, 1) * 3)
             )
 
     def test_cartesian_cell_equivalent_points(self):
@@ -349,9 +376,18 @@ class test_h5tovts(unittest.TestCase):
             reader.Update()
             out = reader.GetOutput()
             self.assertEqual(out.GetDimensions()[2], 1)
-            self.assertTrue(numpy.allclose(out.GetBounds()[:4], (0, 1, 0, 1)))
+            # Centered default cell, but the single layer stays at z=0.
+            self.assertTrue(
+                numpy.allclose(out.GetBounds(), (-0.5, 0.5, -0.5, 0.5, 0, 0))
+            )
             arr = out.GetPointData().GetArray("data")
-            self.assertAlmostEqual(arr.GetValue(0), 12, places=6)  # rod at the origin
+            origin_id = out.FindPoint(0, 0, 0)
+            self.assertTrue(
+                numpy.allclose(out.GetPoint(origin_id), (0, 0, 0), atol=1e-6)
+            )
+            self.assertAlmostEqual(
+                arr.GetValue(origin_id), 12, places=6
+            )  # rod at the origin
 
     @staticmethod
     def _write_skewed_file(tmpdir, N=48):
@@ -462,6 +498,7 @@ class test_h5tovts(unittest.TestCase):
             h5utils.h5tovts.h5tovts(
                 h5utils.h5tovts.h5tovts_parse_args(
                     [h5file, "--unit-cell", "--cell-resolution", "3", "3", "3"]
+                    + ["--cell-origin", "0", "0", "0"]
                     + ["--cell-vectors", *map(str, R.flatten())]
                 )
             )

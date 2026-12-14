@@ -5,7 +5,7 @@ Unit cells with any origin and any cell vectors, from periodic MPB data.
 
 MPB data is periodic: a point P is equivalent to P + k*a1 + l*a2 + m*a3 (k, l, m integers),
 where a1, a2, a3 are the lattice vectors. This module uses that to fill a unit cell with any
-origin and any cell vectors (for example the cartesian cell from (0,0,0) to (1,1,1)),
+origin and any cell vectors (for example the cartesian cell from (-0.5,-0.5,-0.5) to (0.5,0.5,0.5)),
 whatever the lattice vectors of the data are.
 
 .. note:: VTK numbering is in increasing X, then Y, then Z.
@@ -186,7 +186,7 @@ def MPB_h5_to_unit_cell(
     total_lattice_size=None,
     requested_dataset=None,
     verbosity=0,
-    cell_origin=(0, 0, 0),
+    cell_origin=None,
     cell_vectors=None,
     cell_resolution=None,
     interpolation="linear",
@@ -194,13 +194,14 @@ def MPB_h5_to_unit_cell(
 ):
     """
     Convert an MPB .h5 file to files containing a unit cell with any origin and any cell vectors
-    (default: the cartesian cell from (0,0,0) to (1,1,1)), no matter what the lattice vectors of the data are.
+    (default: the cartesian cell from (-0.5,-0.5,-0.5) to (0.5,0.5,0.5)), no matter what the lattice vectors of the data are.
 
     Uses the MPB periodicity logic, P ~ P + k*a1 + l*a2 + m*a3 (k, l, m integers),
     see :py:func:`resample_to_cell`. Writes ``basepath + ".cell.vts"`` (structured grid, works for any cell)
     and, if the cell is a plain box along x, y, z, also ``basepath + ".cell.vti"`` (image data).
 
-    * cell_origin : cartesian position of the cell origin
+    * cell_origin : cartesian position of the cell origin. Default: the cell is centered on the cartesian
+      origin, i.e. the lower corner is``-0.5*(b1+b2+b3)`` (without the vectors of single-layer directions, so 2D data stays at z=0).
     * cell_vectors : 3x3 array, rows = cartesian cell vectors b1, b2, b3. Default: identity.
     * cell_resolution : (Nx, Ny, Nz) of the output grid. Default: same pitch as the input grid.
     * interpolation : "linear" or "nearest"
@@ -241,6 +242,12 @@ def MPB_h5_to_unit_cell(
                 shape, mylattice.getLatticeVectors(), B
             )
         cell_resolution = [int(n) for n in cell_resolution]
+        if cell_origin is None:
+            # Center the cell on the cartesian origin, i.e. make the lower corner -0.5*(b1+b2+b3).
+            # A single-layer direction (e.g. 2D data) stays at 0 instead of moving to -0.5*b.
+            cell_origin = -0.5 * sum(
+                (B[k] for k in range(3) if cell_resolution[k] > 1), numpy.zeros(3)
+            )
         print(
             f"unit cell: origin = {list(cell_origin)}, vectors = {B.tolist()}, resolution = {cell_resolution}"
         )
