@@ -89,6 +89,27 @@ class Lattice:
         a3 = self.size[2] * self.basis_size[2] * self.basis3 / norm(self.basis3)
         return (a1, a2, a3)
 
+    def getLatticeMatrix(self):
+        """
+        Return the 3x3 matrix :math:`A = [a_1\\ a_2\\ a_3]` whose *columns* are the (cartesian) lattice vectors.
+
+        A point with lattice coordinates :math:`f` is at cartesian position :math:`P = A f`.
+        """
+        return numpy.column_stack(self.getLatticeVectors())
+
+    def cartesianToFractional(self, points):
+        """
+        Convert cartesian coordinates to lattice (fractional) coordinates, :math:`f = A^{-1} P`.
+
+        * points : array-like of shape (..., 3)
+
+        Returns an array of the same shape, in units of the lattice vectors.
+        """
+        A = self.getLatticeMatrix()
+        if abs(numpy.linalg.det(A)) <= 1e-12 * numpy.prod(norm(A, axis=0)):
+            raise ValueError(f"Degenerate lattice vectors, cannot invert:\n{A}")
+        return numpy.asarray(points, dtype=float) @ numpy.linalg.inv(A).T
+
     def getBounds(self):
         """Return (xmin,xmax, ymin,ymax, zmin,zmax) bounds of the lattice."""
         a1, a2, a3 = self.getLatticeVectors()

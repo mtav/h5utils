@@ -20,10 +20,16 @@ import sys
 import warnings
 
 import h5py
+import numpy
 import vtk
 
 from h5utils import h5utils
-from h5utils.h5utils import BFDTD_h5_to_vts, MPB_h5tovts, h5_getDataSets
+from h5utils.h5utils import (
+    BFDTD_h5_to_vts,
+    MPB_h5tovts,
+    h5_getDataSets,
+)
+from h5utils.unit_cell import MPB_h5_to_unit_cell, cell_is_axis_aligned
 
 
 def h5tovts_parse_args(args):
@@ -32,7 +38,7 @@ def h5tovts_parse_args(args):
     """
 
     parser = argparse.ArgumentParser(
-        description="Convert an MPB-created HDF5 file to a .vts file."
+        description="Convert HDF5 files created by MPB, MEEP or BFDTD  to .vts and .vti files files."
     )
     parser.add_argument(
         "-v",
@@ -44,6 +50,8 @@ def h5tovts_parse_args(args):
     )
 
     parser.add_argument("h5file", action="store", help="input HDF5 file", nargs="+")
+
+    # .. todo:: Remove python 2 support to simplify code?
     parser.add_argument(
         "--single-h5file",
         action="store_true",
@@ -64,6 +72,7 @@ def h5tovts_parse_args(args):
         help="additional suffix for output files",
     )
 
+    # .. todo:: Auto-detect size for MEEP output? + Add examples in documentation.
     parser.add_argument(
         "--size",
         nargs=3,
@@ -96,15 +105,110 @@ def h5tovts_parse_args(args):
                         i.e. multiply by epsilon0/mu0 for energy densities.""",
     )
 
+    # .. todo:: Document range options better.
     parser.add_argument("--x-range", default=[0, 1], type=float, nargs=2)
     parser.add_argument("--y-range", default=[0, 1], type=float, nargs=2)
     parser.add_argument("--z-range", default=[0, 1], type=float, nargs=2)
+
+    # .. todo:: Change default cartesian cell to (-0.5, -0.5, -0.5) - (+0.5, +0.5, +0.5).
+    # .. todo:: Check if documentation is correct regarding .vti output.
+    # .. todo:: Add some preset unit-cells, like the one for woodpiles, or allow configuration files for it?.
+    # .. todo:: Facilitate use of h5tovts as a module by other python scripts.
+    parser.add_argument(
+        "--cartesian-cell",
+        "--unit-cell",
+        dest="cartesian_cell",
+        action="store_true",
+        help="""Instead of the usual .vts/.vti output in lattice coordinates, write a unit cell
+                        with any origin and any cell vectors (periodicity: P ~ P + k*a1 + l*a2 + m*a3),
+                        whatever the lattice vectors of the data are. By default the cartesian cell from
+                        (0,0,0) to (1,1,1). Output: <basename>.cell.vts, plus <basename>.cell.vti if the
+                        cell is a plain box along x, y, z (see --cell-format).""",
+    )
+    parser.add_argument(
+        "--cell-origin",
+        nargs=3,
+        type=float,
+        default=[0, 0, 0],
+        metavar=("X", "Y", "Z"),
+        help="cartesian cell origin (with --cartesian-cell, default: 0 0 0)",
+    )
+    parser.add_argument(
+        "--cell-size",
+        nargs=3,
+        type=float,
+        default=None,
+        metavar=("LX", "LY", "LZ"),
+        help="size of a box cell along x, y, z (with --cartesian-cell, default: 1 1 1). Same as --cell-vectors LX 0 0 0 LY 0 0 0 LZ.",
+    )
+    # .. todo:: Split into separate flags, so less numbers need to be entered if only some vectors are entered? Or defaults for missing values?
+    # .. todo:: Should the vectors be named a1,a2,a3 for consistency? Or similar? (different from MPB lattice)
+    parser.add_argument(
+        "--cell-vectors",
+        nargs=9,
+        type=float,
+        default=None,
+        metavar=("B1X", "B1Y", "B1Z", "B2X", "B2Y", "B2Z", "B3X", "B3Y", "B3Z"),
+        help="""cartesian vectors b1 b2 b3 of the cell (with --cartesian-cell): the cell is
+                        origin + s*b1 + t*b2 + u*b3 with s,t,u in [0,1]. Any vectors can be used,
+                        e.g. rotated or non-orthogonal ones. Excludes --cell-size.""",
+    )
+    # .. todo:: Add examples to documentation.
+    parser.add_argument(
+        "--cell-format",
+        choices=["both", "vts", "vti"],
+        default="both",
+        help="""output of --cartesian-cell: both = .cell.vts, plus .cell.vti when the cell is a box along
+                        x, y, z (default); vts = only .cell.vts; vti = only .cell.vti (needs a box along x, y, z).""",
+    )
+    # .. todo:: Should default cell resolution scale based on cell size?
+    parser.add_argument(
+        "--cell-resolution",
+        nargs=3,
+        type=int,
+        default=None,
+        metavar=("NX", "NY", "NZ"),
+        help="number of points of the cartesian cell (default: same pitch as the input grid)",
+    )
+    # .. todo:: Add example to documentation.
+    parser.add_argument(
+        "--interpolation",
+        choices=["linear", "nearest"],
+        default="linear",
+        help="interpolation used for --cartesian-cell (default: linear)",
+    )
 
     parser.add_argument(
         "-n", "--dry-run", action="store_true", help="Just do a dry/test-run."
     )
 
     arguments = parser.parse_args(args)
+
+    # Handle conflicting options.
+    # .. todo:: Could this not be done using argparse exclusive options?
+    if arguments.cartesian_cell and arguments.bfdtd:
+        parser.error("--cartesian-cell only supports MPB files (not --bfdtd).")
+    # .. todo:: Could this not be done using argparse exclusive options?
+    if arguments.cell_size is not None and arguments.cell_vectors is not None:
+        parser.error("--cell-size and --cell-vectors cannot be used together.")
+
+    # Post-process cell vectors arguments:
+    if arguments.cell_vectors is not None:
+        cell_vectors = numpy.array(arguments.cell_vectors, dtype=float).reshape(3, 3)
+    else:
+        cell_vectors = numpy.diag(arguments.cell_size or [1, 1, 1]).astype(float)
+    # Check that cell-volume is non-zero:
+    if abs(numpy.linalg.det(cell_vectors)) <= 1e-12 * numpy.prod(
+        numpy.linalg.norm(cell_vectors, axis=1)
+    ):
+        parser.error(f"degenerate cell vectors (zero volume):\n{cell_vectors}")
+    arguments.cell_vectors = cell_vectors
+
+    # Extra check for VTI output.
+    if arguments.cell_format == "vti" and not cell_is_axis_aligned(cell_vectors):
+        parser.error(
+            "--cell-format vti needs a cell that is a box along x, y, z (i.e. of the form [Lx,0,0], [0,Ly,0], [0,0,Lz])."
+        )
     print(arguments)
     return arguments
 
@@ -150,9 +254,25 @@ def h5tovts(arguments):
             with h5py.File(h5file, "r") as hdf5_file_object:
                 h5_getDataSets(hdf5_file_object)
         else:
-            print(f"==> {h5file} -> {basepath}.vts and/or {basepath}.vti")
+            if arguments.cartesian_cell:
+                print(f"==> {h5file} -> {basepath}.cell.vts and/or {basepath}.cell.vti")
+            else:
+                print(f"==> {h5file} -> {basepath}.vts and/or {basepath}.vti")
             # .. todo:: might be worth switching to a class/object to reduce argument length?
-            if arguments.bfdtd:
+            if arguments.cartesian_cell:
+                MPB_h5_to_unit_cell(
+                    h5file,
+                    basepath,
+                    arguments.size,
+                    arguments.dataset,
+                    arguments.verbosity,
+                    arguments.cell_origin,
+                    arguments.cell_vectors,
+                    arguments.cell_resolution,
+                    arguments.interpolation,
+                    arguments.cell_format,
+                )
+            elif arguments.bfdtd:
                 BFDTD_h5_to_vts(
                     h5file,
                     basepath,
