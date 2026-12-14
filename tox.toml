@@ -4,7 +4,9 @@ env_list = ["3.11",
             "3.14",
             "3.15",
             "3.16",
-            "lint"]
+            "ruff",
+            "black",
+            "pylint"]
 
 [env_run_base]
 description = "run the test suite with pytest"
@@ -13,14 +15,26 @@ deps = [
 ]
 commands = [["pytest", { replace = "posargs", default = ["tests"], extend = true }]]
 
-[env.lint]
-description = "run linters"
+[env.ruff]
+description = "ruff lint rules"
+labels = ["lint"]
 skip_install = true
-deps = ["ruff", "black", "pylint", "-r{tox_root}/requirements.txt"]  # pylint needs the runtime deps to resolve imports
-ignore_errors = true  # run every linter and report all failures, instead of stopping at the first
+deps = ["ruff"]
+commands = [["ruff", "check", { replace = "posargs", default = ["."], extend = true }]]
+
+[env.black]
+description = "black formatting check"
+labels = ["lint"]
+skip_install = true
+deps = ["black"]
+commands = [["black", "--check", "--diff", { replace = "posargs", default = ["{tox_root}"], extend = true }]]
+
+[env.pylint]
+description = "pylint static analysis"
+labels = ["lint"]
+skip_install = true
+deps = ["pylint", "-r{tox_root}/requirements.txt"]  # pylint needs the runtime deps to resolve imports
 commands = [
-    ["ruff", "check", { replace = "posargs", default = ["."], extend = true }],
-    ["black", "--check", "--diff", "{tox_root}"],
 #    ["pylint", "--ignored-modules=vtk,vtkmodules", "h5utils/"],
-    ["pylint", "h5utils/"],
+    ["pylint", { replace = "posargs", default = ["h5utils/"], extend = true }],
 ]
